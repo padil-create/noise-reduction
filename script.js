@@ -2,12 +2,15 @@ const $=id=>document.getElementById(id);
 const LV={ringan:{passes:1,w:.75,atten:.5},kuat:{passes:1,w:1,atten:.15},maksimal:{passes:2,w:1,atten:.03}};
 let level='kuat',job=0,sr=48000,ready=false,demuxed=null,demuxErr='',outUrl=null,prep=null,fileId=0,busy=false,lastN=-1;
 const T0=document.title;
-let lastFile=null;
+let lastFile=null,mkey='',stageName='',stageT=0;
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('bersihin',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 async function kvSet(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
 async function kvGet(k){const d=await idb();return new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
 async function kvClear(){const d=await idb();return new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').clear();t.oncomplete=()=>res();t.onerror=()=>res()})}
 const st=t=>{$('st').textContent=t},prog=p=>{$('bar').style.width=Math.min(100,p*100)+'%'};
+// tahap yang sedang jalan + hitungan detik, supaya kelihatan masih bekerja atau macet
+const stage=n=>{stageName=n;stageT=Date.now();st(n+'…')};
+setInterval(()=>{if(stageName)st(stageName+'… '+Math.floor((Date.now()-stageT)/1000)+' dtk')},1000);
 
 /* ---------- Latar belakang + pemberitahuan ---------- */
 let swReg=null,lockRel=null;
@@ -39,6 +42,7 @@ async function notify(title,body,tag,o={}){
 }
 async function closeNotif(tag){try{const r=swReg||await navigator.serviceWorker.ready;(await r.getNotifications({tag})).forEach(n=>n.close())}catch(e){}}
 function report(p,label){
+  stageName='';
   const n=Math.round(p*100);
   prog(p);st(label+' '+n+'%');document.title=n+'% · Bersihin';
   const k=Math.floor(p*10);
@@ -72,12 +76,13 @@ function getWorker(){
   worker.onmessage=e=>{
     const d=e.data,w=waits[d.id];if(!w)return;
     if(d.t==='p')w.onp&&w.onp(d.p);
+    else if(d.t==='cache')w.oncache&&w.oncache(d);
     else{delete waits[d.id];d.t==='err'?w.rej(new Error(d.m)):w.res(d)}
   };
   worker.onerror=e=>{for(const k in waits){waits[k].rej(new Error('Worker gagal: '+(e.message||'tidak diketahui')));delete waits[k]}};
   return worker;
 }
-function wcall(msg,onp,transfer){return new Promise((res,rej)=>{const id=++wid;waits[id]={res,rej,onp};getWorker().postMessage({...msg,id},transfer||[])})}
+function wcall(msg,onp,transfer,oncache){return new Promise((res,rej)=>{const id=++wid;waits[id]={res,rej,onp,oncache};getWorker().postMessage({...msg,id},transfer||[])})}
 
 /* ---------- UI ---------- */
 const dz=$('dz');
@@ -99,21 +104,34 @@ async function load(f){
   kvSet('input',{blob:f,name:f.name,level}).then(()=>kvSet('output',null)).then(()=>kvSet('state','processing')).catch(()=>{});
   $('v').src=URL.createObjectURL(f);
   $('app').style.display='block';dz.style.display='none';
+  mkey=f.name+'|'+f.size;
   prep=(async()=>{
-    st('Membaca audio…');prog(0.02);
-    const ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
-    const buf=await ac.decodeAudioData(await f.arrayBuffer());ac.close();
-    const m=new Float32Array(buf.length);
-    for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)m[i]+=d[i]/buf.numberOfChannels}
-    st('Membaca struktur video…');
+    let m,rate;
+    const saved=await kvGet('mono').catch(()=>null);
+    if(saved&&saved.key===mkey&&saved.buf){m=saved.buf;rate=saved.sr;stage('Memuat audio yang sudah dibaca')}
+    else{
+      stage('Membaca audio');prog(0.02);
+      const ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+      const buf=await Promise.race([ac.decodeAudioData(await f.arrayBuffer()),new Promise((_,rej)=>setTimeout(()=>rej(new Error('membaca audio terlalu lama (lebih dari 2 menit)')),120000))]);
+      ac.close();
+      m=new Float32Array(buf.length);rate=buf.sampleRate;
+      for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)m[i]+=d[i]/buf.numberOfChannels}
+      await kvSet('mono',{key:mkey,buf:m,sr:rate}).catch(()=>{});
+      kvSet('dn1',null).catch(()=>{});kvSet('dn2',null).catch(()=>{});
+    }
+    stage('Membaca struktur video');
     let dm=null,de='';
     try{dm=await Core.demux(await f.arrayBuffer())}catch(e){de=e.message||String(e)}
     if(fid!==fileId)return;
-    await wcall({cmd:'init',buf:m.buffer,sr:buf.sampleRate},null,[m.buffer]);
+    const cache={},tr=[];
+    for(const p of [1,2]){const x=await kvGet('dn'+p).catch(()=>null);if(x&&x.key===mkey&&x.clean){cache[p]={clean:x.clean,vad:x.vad};tr.push(x.clean.buffer,x.vad.buffer)}}
+    stage('Menyiapkan');
+    await wcall({cmd:'init',buf:m.buffer,sr:rate,cache},null,[m.buffer,...tr]);
+    stageName='';
     if(fid!==fileId)return;
-    sr=buf.sampleRate;demuxed=dm;demuxErr=de;ready=true;
+    sr=rate;demuxed=dm;demuxErr=de;ready=true;
   })();
-  try{await prep}catch(e){st('Gagal membaca video: '+(e.message||e)+'. Coba file MP4/MOV.');prog(0);finishNotice(false,'Video tidak bisa dibaca.');return}
+  try{await prep}catch(e){stageName='';st('Gagal: '+(e.message||e)+'. Ketuk Video baru lalu coba lagi.');prog(0);finishNotice(false,'Video tidak bisa dibaca.');return}
   if(fid!==fileId)return;
   await run();
 }
@@ -126,7 +144,7 @@ async function run(){
   bgOn();
   $('dl').classList.add('off');$('rp').classList.remove('ready');$('rp').querySelector('span').textContent='Hasil (memproses…)';
   try{
-    const r=await wcall({cmd:'run',passes:L.passes,w:L.w,atten:L.atten},p=>{if(id===job)report(p*.85,'Membersihkan audio')});
+    const r=await wcall({cmd:'run',passes:L.passes,w:L.w,atten:L.atten},p=>{if(id===job)report(p*.85,'Membersihkan audio')},null,d=>kvSet('dn'+d.passes,{key:mkey,clean:d.clean,vad:d.vad}).catch(()=>{}));
     if(id!==job)return;
     let y=r.y,blob,name;
     if(demuxed){
@@ -209,9 +227,9 @@ function showRestored(file,out,msg){
     }
     if(state==='processing'){
       const tries=(await kvGet('tries'))||0;
-      if(tries>=2){await kvSet('tries',0);return showRestored(file,null,'Proses sebelumnya terhenti dua kali (kemungkinan memori HP penuh). Pilih kekuatan untuk mencoba lagi.')}
+      if(tries>=3){await kvSet('tries',0);return showRestored(file,null,'Proses sebelumnya terhenti tiga kali (kemungkinan memori HP penuh). Pilih kekuatan untuk mencoba lagi.')}
       await kvSet('tries',tries+1);
-      st('Halaman sempat ditutup sistem, melanjutkan proses…');
+      st('Halaman sempat ditutup sistem, melanjutkan dari tahap terakhir…');
       load(file);
     }
   }catch(e){}
