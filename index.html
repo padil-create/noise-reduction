@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Bersihin – Hapus Noise Suara Video</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header>
+  <div class="logo">B</div>
+  <div><h1>Bersihin</h1><p class="sub">Hapus suara angin, motor, dan alam. Yang terdengar tinggal suara orang bicara.</p></div>
+</header>
+
+<label class="drop" id="dz"><input id="f" type="file" accept="video/*" hidden>
+  <div class="ic">⬆</div><b>Pilih video</b><span>atau seret ke sini. Diproses di browser, tidak diunggah.</span>
+</label>
+
+<section id="app">
+<div class="panes">
+  <div class="pane"><span>Asli</span><video id="v" playsinline controls></video></div>
+  <div class="pane" id="rp"><span>Hasil</span>
+    <video id="vr" playsinline controls></video>
+    <audio id="ar" controls style="display:none;width:100%"></audio>
+    <div class="ph">Menunggu…</div>
+  </div>
+</div>
+
+<div class="presets"><em>Kekuatan</em>
+  <button data-p="ringan">Ringan</button><button data-p="kuat" class="on">Kuat</button><button data-p="maksimal">Maksimal</button>
+</div>
+
+<div class="bar"><i id="bar"></i></div>
+<div class="btns">
+  <a id="dl" class="btn p off" download>Unduh MP4</a>
+  <span id="st"></span>
+</div>
+<p class="note">Suara dibersihkan dengan model AI peredam noise (RNNoise), lalu bagian di sela bicara diredam halus. Videonya sendiri tidak di-encode ulang, jadi kualitas, resolusi, dan FPS tetap sama persis. Hasilnya MP4 (suara jadi mono). Format yang didukung untuk MP4: file MP4/MOV (H.264, H.265, VP9, AV1). Kalau masih ada suara sekitar, pilih Maksimal. Kalau ada kata yang ikut hilang, pilih Ringan.</p>
+</section>
+</main>
+<script src="rnnoise-bundle.js"></script>
+<script src="mp4box.all.min.js"></script>
+<script src="mp4-muxer.js"></script>
+<script src="core.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
