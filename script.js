@@ -2,6 +2,11 @@ const $=id=>document.getElementById(id);
 const LV={ringan:{passes:1,w:.75,atten:.5},kuat:{passes:1,w:1,atten:.15},maksimal:{passes:2,w:1,atten:.03}};
 let level='kuat',job=0,sr=48000,ready=false,demuxed=null,demuxErr='',outUrl=null,prep=null,fileId=0,busy=false,lastN=-1;
 const T0=document.title;
+let lastFile=null;
+const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('bersihin',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function kvSet(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
+async function kvGet(k){const d=await idb();return new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+async function kvClear(){const d=await idb();return new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').clear();t.oncomplete=()=>res();t.onerror=()=>res()})}
 const st=t=>{$('st').textContent=t},prog=p=>{$('bar').style.width=Math.min(100,p*100)+'%'};
 
 /* ---------- Latar belakang + pemberitahuan ---------- */
@@ -48,8 +53,15 @@ function finishNotice(ok,msg){
   if(document.hidden)notify(ok?'Bersihin selesai ✓':'Bersihin gagal',msg,'bersihin-selesai',{vibrate:[200,100,200],requireInteraction:ok});
 }
 const nt=$('nt');
-function syncNt(){nt.style.display=('Notification' in window&&Notification.permission==='default')?'inline-block':'none'}
+function syncNt(){
+  const p='Notification' in window?Notification.permission:'unsupported';
+  nt.style.display=(p==='default'||p==='denied')?'block':'none';
+  nt.disabled=p==='denied';
+  nt.textContent=p==='denied'?'🔕 Pemberitahuan diblokir. Izinkan lewat Setelan situs di browser.':'🔔 Ketuk di sini untuk mengaktifkan pemberitahuan saat selesai';
+}
 nt.onclick=()=>Notification.requestPermission().then(syncNt);syncNt();
+document.addEventListener('visibilitychange',syncNt);
+$('nw').onclick=()=>kvClear().then(()=>location.reload());
 window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
 
 /* ---------- Worker ---------- */
@@ -77,12 +89,14 @@ $('f').onchange=e=>{if(e.target.files[0])load(e.target.files[0])};
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
   level=b.dataset.p;
   document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));
-  run();
+  syncNt();
+  if(!prep&&lastFile)load(lastFile);else run();
 });
 
 async function load(f){
   const fid=++fileId;job++;demuxed=null;ready=false;demuxErr='';
-  bgOn();
+  bgOn();lastFile=f;
+  kvSet('input',{blob:f,name:f.name,level}).then(()=>kvSet('output',null)).then(()=>kvSet('state','processing')).catch(()=>{});
   $('v').src=URL.createObjectURL(f);
   $('app').style.display='block';dz.style.display='none';
   prep=(async()=>{
@@ -135,6 +149,7 @@ async function run(){
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
     prog(0);
     st(isV?'Selesai. Video dan FPS sama persis dengan aslinya, hanya suaranya diganti.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
+    kvSet('output',{blob,name,isV}).then(()=>kvSet('state','done')).then(()=>kvSet('tries',0)).catch(()=>{});
     finishNotice(true,'Video sudah bersih. Ketuk untuk membuka dan mengunduh.');
   }catch(e){if(id===job){st('Gagal: '+(e.message||e));prog(0);finishNotice(false,String(e.message||e))}}
 }
@@ -168,3 +183,36 @@ function wav(y,sr){
   for(let i=0;i<y.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,y[i]))*32767,true);
   return new Blob([b],{type:'audio/wav'});
 }
+
+/* ---------- Pulihkan kalau halaman sempat ditutup sistem ---------- */
+function showRestored(file,out,msg){
+  lastFile=file;$('v').src=URL.createObjectURL(file);
+  $('app').style.display='block';dz.style.display='none';
+  if(out){
+    outUrl=URL.createObjectURL(out.blob);
+    $('vr').style.display=out.isV?'block':'none';$('ar').style.display=out.isV?'none':'block';
+    (out.isV?$('vr'):$('ar')).src=outUrl;
+    $('dl').href=outUrl;$('dl').download=out.name;$('dl').textContent=out.isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
+    $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
+  }
+  st(msg);
+}
+(async()=>{
+  try{
+    const inp=await kvGet('input'),state=await kvGet('state');
+    if(!inp||!inp.blob)return;
+    if(inp.level&&LV[inp.level]){level=inp.level;document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x.dataset.p===level))}
+    const file=new File([inp.blob],inp.name||'video',{type:inp.blob.type});
+    if(state==='done'){
+      const out=await kvGet('output');
+      if(out&&out.blob)return showRestored(file,out,'Hasil terakhir dipulihkan. Ketuk "Video baru" untuk mulai dari awal.');
+    }
+    if(state==='processing'){
+      const tries=(await kvGet('tries'))||0;
+      if(tries>=2){await kvSet('tries',0);return showRestored(file,null,'Proses sebelumnya terhenti dua kali (kemungkinan memori HP penuh). Pilih kekuatan untuk mencoba lagi.')}
+      await kvSet('tries',tries+1);
+      st('Halaman sempat ditutup sistem, melanjutkan proses…');
+      load(file);
+    }
+  }catch(e){}
+})();

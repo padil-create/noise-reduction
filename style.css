@@ -46,4 +46,4 @@ button:disabled{opacity:.45;cursor:default}
 #st{color:var(--mut);font-size:14px}
 .note{font-size:13px;color:var(--mut);margin:14px 2px 0}
 
-.nt{display:none;margin:0 0 14px;border-radius:999px;padding:8px 16px;font-size:14px;border-color:var(--ac);color:var(--ac)}
+.nt{display:none;width:100%;margin:0 0 12px;border-radius:12px;padding:12px 16px;font-size:14px;border-color:var(--ac);color:var(--ac);text-align:left}.nt:disabled{opacity:.7;color:var(--mut);border-color:var(--bd)}
