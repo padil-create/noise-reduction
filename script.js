@@ -1,7 +1,43 @@
 const $=id=>document.getElementById(id);
 const LV={ringan:{passes:1,w:.75,atten:.5},kuat:{passes:1,w:1,atten:.15},maksimal:{passes:2,w:1,atten:.03}};
-let level='kuat',job=0,sr=48000,ready=false,demuxed=null,demuxErr='',outUrl=null,prep=null,fileId=0,busy=false,lastN=-1;
-const T0=document.title;
+let level='kuat',job=0,sr=48000,ready=false,demuxed=null,demuxErr='',outUrl=null,prep=null,fileId=0,busy=false,lastN=-1,inUrl=null;
+const T0=document.title,B=document.body,RC=326.7,RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let leftAt=0,wl=null;
+function setRing(p){$('ringfg').style.strokeDashoffset=RC*(1-Math.max(0,Math.min(1,p)));$('pct').textContent=Math.round(p*100)+'%'}
+function setStep(i){document.querySelectorAll('#steps li').forEach((li,k)=>{li.classList.toggle('done',k<i);li.classList.toggle('on',k===i)})}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),7000)}
+async function wakeOn(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}}
+function wakeOff(){try{wl&&wl.release()}catch(e){}wl=null}
+const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const fmtB=n=>n>=1e6?(n/1e6).toFixed(1)+' MB':Math.round(n/1e3)+' KB';
+function setChips(inB,outB){
+  const d=$('v').duration;
+  $('chips').innerHTML=[d?'⏱ '+fmtT(d):'',inB?'Asli '+fmtB(inB):'',outB?'Hasil '+fmtB(outB):'','Mode '+level].filter(Boolean).map(t=>'<span>'+t+'</span>').join('');
+}
+function confetti(){
+  if(RM)return;
+  const c=$('confetti'),x=c.getContext('2d');c.width=innerWidth;c.height=innerHeight;
+  const cols=['#d9480f','#f59f00','#2f9e44','#4dabf7','#e64980'],P=[];
+  for(let i=0;i<70;i++)P.push({x:innerWidth/2,y:innerHeight*.35,vx:(Math.random()-.5)*14,vy:-Math.random()*13-3,r:Math.random()*6+3,c:cols[i%5],a:Math.random()*6});
+  let f=0;(function t(){x.clearRect(0,0,c.width,c.height);P.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.35;p.a+=.2;x.fillStyle=p.c;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillRect(-p.r,-p.r/2,p.r*2,p.r);x.restore()});if(++f<110)requestAnimationFrame(t);else x.clearRect(0,0,c.width,c.height)})();
+}
+// gelombang dekoratif di halaman awal: kiri berisik, kanan bersih
+(function hero(){
+  const c=$('wave');if(!c||RM)return;const x=c.getContext('2d');let t=0;
+  function size(){const d=devicePixelRatio||1;c.width=c.clientWidth*d;c.height=110*d;x.setTransform(d,0,0,d,0,0)}
+  size();addEventListener('resize',size);
+  (function draw(){
+    if(B.classList.contains('has-file')){requestAnimationFrame(draw);return}
+    const W=c.clientWidth,H=110,m=H/2;x.clearRect(0,0,W,H);
+    const g=x.createLinearGradient(0,0,W,0);g.addColorStop(0,'rgba(140,140,140,.55)');g.addColorStop(.5,'#f59f00');g.addColorStop(1,'#d9480f');
+    x.strokeStyle=g;x.lineWidth=3;x.lineJoin='round';x.beginPath();
+    for(let i=0;i<=W;i+=3){
+      const k=i/W,clean=Math.min(1,Math.max(0,(k-.25)/.4)),noise=(Math.sin(i*.9+t*9)+Math.sin(i*2.3-t*7)*.6+Math.sin(i*5.1+t*13)*.4)*(1-clean);
+      const y=m+Math.sin(i*.035+t*2)*26*(.35+.65*clean)+noise*17;i?x.lineTo(i,y):x.moveTo(i,y);
+    }
+    x.stroke();t+=.016;requestAnimationFrame(draw);
+  })();
+})();
 let lastFile=null,mkey='',stageName='',stageT=0,mono=null,etaBase=null,runningDn=false;
 const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('bersihin',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 async function kvSet(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
@@ -10,8 +46,8 @@ async function kvDelPrefix(p){const d=await idb();return new Promise(res=>{const
 async function kvClear(){const d=await idb();return new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').clear();t.oncomplete=()=>res();t.onerror=()=>res()})}
 const st=t=>{$('st').textContent=t},prog=p=>{$('bar').style.width=Math.min(100,p*100)+'%'};
 // tahap yang sedang jalan + hitungan detik, supaya kelihatan masih bekerja atau macet
-const stage=n=>{stageName=n;stageT=Date.now();st(n+'…')};
-setInterval(()=>{if(stageName)st(stageName+'… '+Math.floor((Date.now()-stageT)/1000)+' dtk')},1000);
+const stage=n=>{stageName=n;stageT=Date.now();st(n+'…');$('stg').textContent=n;$('eta').textContent='';B.classList.add('ind');setStep(0)};
+setInterval(()=>{if(stageName){const t=Math.floor((Date.now()-stageT)/1000);st(stageName+'… '+t+' dtk');$('eta').textContent=t+' detik'}},1000);
 
 /* ---------- Latar belakang + pemberitahuan ---------- */
 let swReg=null,lockRel=null;
@@ -20,7 +56,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(r
 const keep=new Audio();keep.loop=true;
 {const y=new Float32Array(16000);for(let i=0;i<y.length;i++)y[i]=(Math.random()-.5)*0.0004;keep.src=URL.createObjectURL(wav(y,8000))}
 function bgOn(){
-  busy=true;lastN=-1;
+  busy=true;lastN=-1;B.classList.add('is-busy','has-file');B.classList.remove('is-done');wakeOn();
   keep.play().catch(()=>{});
   if(navigator.locks&&!lockRel)navigator.locks.request('bersihin-proses',()=>new Promise(r=>{lockRel=r})).catch(()=>{});
   if('mediaSession' in navigator){
@@ -30,7 +66,7 @@ function bgOn(){
   }
 }
 function bgOff(){
-  busy=false;keep.pause();document.title=T0;
+  busy=false;B.classList.remove('is-busy','ind');wakeOff();keep.pause();document.title=T0;
   if(lockRel){lockRel();lockRel=null}
   if('mediaSession' in navigator){navigator.mediaSession.playbackState='none';navigator.mediaSession.metadata=null}
 }
@@ -48,7 +84,8 @@ function report(p,label){
   let eta='';
   if(!etaBase)etaBase={t:Date.now(),p};
   else if(p-etaBase.p>0.02){const s=Math.round((1-p)/((p-etaBase.p)/(Date.now()-etaBase.t))/1000);eta=' · sisa ±'+(s>=60?Math.floor(s/60)+' mnt':s+' dtk')}
-  prog(p);st(label+' '+n+'%'+eta);document.title=n+'% · Bersihin';
+  prog(p);st(label+' '+n+'%'+eta);
+  B.classList.remove('ind');setRing(p);$('stg').textContent=label;$('eta').textContent=eta.replace(' · ','');setStep(/Menyusun/.test(label)?2:1);document.title=n+'% · Bersihin';
   const k=Math.floor(p*10);
   if(k!==lastN){
     lastN=k;
@@ -68,8 +105,19 @@ function syncNt(){
   nt.textContent=p==='denied'?'🔕 Pemberitahuan diblokir. Izinkan lewat Setelan situs di browser.':'🔔 Ketuk di sini untuk mengaktifkan pemberitahuan saat selesai';
 }
 nt.onclick=()=>Notification.requestPermission().then(syncNt);syncNt();
-document.addEventListener('visibilitychange',syncNt);
-$('nw').onclick=()=>kvClear().then(()=>location.reload());
+document.addEventListener('visibilitychange',()=>{
+  syncNt();
+  if(!busy)return;
+  if(document.hidden)leftAt=Date.now();
+  else{wakeOn();if(leftAt&&Date.now()-leftAt>2000)toast('Kamu sempat keluar dari halaman. Tetap di sini sampai selesai ya, supaya proses tidak mengulang dari awal.');leftAt=0}
+});
+$('ok').onclick=()=>$('modal').classList.remove('show');
+$('nw').onclick=()=>{$('f').value='';$('f').click()};
+$('del').onclick=async()=>{
+  if(!confirm('Hapus video dan hasilnya dari HP ini?'))return;
+  await wipe();$('f').value='';
+  $('app').style.display='none';dz.style.display='';syncNt();
+};
 window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
 
 /* ---------- Worker paralel: audio dipotong 60 detik, tiap potongan disimpan setelah selesai ---------- */
@@ -120,14 +168,29 @@ document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
   level=b.dataset.p;
   document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));
   syncNt();
-  if(!prep&&lastFile)load(lastFile);else run();
+  if(!prep&&lastFile)load(lastFile,true);else run();
 });
 
-async function load(f){
+// hentikan proses, lepas video, dan kosongkan semua data tersimpan
+async function wipe(){
+  job++;fileId++;prep=null;ready=false;mono=null;demuxed=null;lastFile=null;runningDn=false;etaBase=null;
+  killPool();bgOff();stageName='';
+  if(outUrl){URL.revokeObjectURL(outUrl);outUrl=null}
+  if(inUrl){URL.revokeObjectURL(inUrl);inUrl=null}
+  for(const id of ['v','vr','ar']){const e=$(id);e.pause();e.removeAttribute('src');e.load()}
+  $('rp').classList.remove('ready');$('rp').querySelector('span').textContent='Hasil';
+  $('dl').classList.add('off');$('dl').removeAttribute('href');prog(0);st('');
+  B.classList.remove('has-file','is-done','is-busy','ind');$('modal').classList.remove('show');setRing(0);setStep(-1);$('chips').innerHTML='';
+  await kvClear();
+}
+// video baru otomatis menghapus yang lama (kecuali melanjutkan proses video yang sama)
+async function load(f,resume){
+  if(!resume)await wipe();
   const fid=++fileId;job++;demuxed=null;ready=false;demuxErr='';
-  bgOn();lastFile=f;
-  kvSet('input',{blob:f,name:f.name,level}).then(()=>kvSet('output',null)).then(()=>kvSet('state','processing')).catch(()=>{});
-  $('v').src=URL.createObjectURL(f);
+  bgOn();lastFile=f;setRing(0);if(!resume)$('modal').classList.add('show');
+  if(!resume)kvSet('input',{blob:f,name:f.name,level}).then(()=>kvSet('state','processing')).catch(()=>{});
+  if(inUrl)URL.revokeObjectURL(inUrl);
+  inUrl=URL.createObjectURL(f);$('v').src=inUrl;
   $('app').style.display='block';dz.style.display='none';
   mkey=f.name+'|'+f.size;etaBase=null;newPool();
   prep=(async()=>{
@@ -146,7 +209,7 @@ async function load(f){
     }
     stage('Membaca struktur video');
     let dm=null,de='';
-    try{dm=await Core.demux(await f.arrayBuffer())}catch(e){de=e.message||String(e)}
+    try{dm=await Core.demuxFile(f)}catch(e1){try{dm=await Core.demux(await f.arrayBuffer())}catch(e2){de=e2.message||String(e2)}}
     stageName='';
     if(fid!==fileId)return;
     mono=m;sr=rate;demuxed=dm;demuxErr=de;ready=true;
@@ -177,8 +240,8 @@ async function run(){
       const enc=await encodeAudio(y,sr,Math.round(demuxed.delayUs/1e6*sr));
       if(id!==job)return;
       phase='menyusun MP4';
-      const out=Core.mux(demuxed,{codec:enc.codec,ch:1,sr:enc.sr},m=>enc.chunks.forEach(k=>m.addAudioChunk(k.chunk,k.meta)));
-      blob=new Blob([out],{type:'video/mp4'});name='video-bersih.mp4';
+      blob=await Core.muxStream(demuxed,{codec:enc.codec,ch:1,sr:enc.sr,items:enc.chunks.map(k=>({ts:k.chunk.timestamp,add:m=>m.addAudioChunk(k.chunk,k.meta)}))},p=>{if(id===job)report(.92+.08*p,'Menyusun MP4')});
+      name='video-bersih.mp4';
     }else{
       phase='membuat WAV';blob=wav(y,sr);name='audio-bersih.wav';
     }
@@ -189,7 +252,7 @@ async function run(){
     (isV?$('vr'):$('ar')).src=outUrl;
     $('dl').href=outUrl;$('dl').download=name;$('dl').textContent=isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
-    prog(0);
+    prog(0);setRing(1);setStep(4);B.classList.add('is-done');setChips(lastFile&&lastFile.size,blob.size);confetti();
     st(isV?'Selesai. Video dan FPS sama persis dengan aslinya, hanya suaranya diganti.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
     kvSet('output',{blob,name,isV}).then(()=>kvSet('state','done')).then(()=>kvSet('tries',0)).catch(()=>{});
     finishNotice(true,'Video sudah bersih. Ketuk untuk membuka dan mengunduh.');
@@ -232,7 +295,8 @@ function wav(y,sr){
 
 /* ---------- Pulihkan kalau halaman sempat ditutup sistem ---------- */
 function showRestored(file,out,msg){
-  lastFile=file;$('v').src=URL.createObjectURL(file);
+  B.classList.add('has-file');if(out){B.classList.add('is-done');setStep(4)}
+  lastFile=file;if(inUrl)URL.revokeObjectURL(inUrl);inUrl=URL.createObjectURL(file);$('v').src=inUrl;
   $('app').style.display='block';dz.style.display='none';
   if(out){
     outUrl=URL.createObjectURL(out.blob);
@@ -240,6 +304,7 @@ function showRestored(file,out,msg){
     (out.isV?$('vr'):$('ar')).src=outUrl;
     $('dl').href=outUrl;$('dl').download=out.name;$('dl').textContent=out.isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
+    $('v').onloadedmetadata=()=>setChips(file.size,out.blob.size);
   }
   st(msg);
 }
@@ -258,7 +323,7 @@ function showRestored(file,out,msg){
       if(tries>=3){await kvSet('tries',0);return showRestored(file,null,'Proses sebelumnya terhenti tiga kali (kemungkinan memori HP penuh). Pilih kekuatan untuk mencoba lagi.')}
       await kvSet('tries',tries+1);
       st('Halaman sempat ditutup sistem, melanjutkan dari tahap terakhir…');
-      load(file);
+      load(file,true);
     }
   }catch(e){}
 })();

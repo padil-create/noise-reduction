@@ -7,44 +7,84 @@
 <link rel="stylesheet" href="style.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#d9480f">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
-<main>
-<header>
-  <div class="logo">B</div>
-  <div><h1>Bersihin</h1><p class="sub">Hapus suara angin, motor, dan alam. Yang terdengar tinggal suara orang bicara.</p></div>
+<div class="bg"><i></i><i></i><i></i></div>
+<canvas id="confetti"></canvas>
+
+<header class="top">
+  <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9480f"/><stop offset="1" stop-color="#f59f00"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#lg)"/><path class="jag" d="M8 32l3-10 3 18 3-22 3 26 3-20 3 14 3-6"/><path class="sine" d="M30 32q6-18 12 0t12 0"/></svg>
+  <div><h1>Bersihin</h1><p>Hapus noise, sisakan suara.</p></div>
 </header>
 
+<main>
+<section id="hero" class="hero">
+  <canvas id="wave" height="110"></canvas>
+  <h2>Video bersih dari suara angin, motor, dan keramaian</h2>
+  <p>Diproses langsung di HP kamu, nggak diunggah ke mana pun. Gambar, resolusi, dan FPS tetap sama persis. Cuma suaranya yang dibersihkan.</p>
+  <ul class="feat"><li>🎧 AI peredam noise</li><li>🎞️ Video tanpa encode ulang</li><li>🔒 100% di perangkat</li></ul>
+</section>
+
+<button id="nt" class="nt"></button>
+
 <label class="drop" id="dz"><input id="f" type="file" accept="video/*" hidden>
-  <div class="ic">⬆</div><b>Pilih video</b><span>atau seret ke sini. Diproses di browser, tidak diunggah.</span>
+  <span class="pulse"></span>
+  <span class="ic"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></span>
+  <b>Pilih video</b><em>atau seret ke sini · MP4 / MOV</em>
 </label>
 
 <section id="app">
-<div class="panes">
-  <div class="pane"><span>Asli</span><video id="v" playsinline controls></video></div>
-  <div class="pane" id="rp"><span>Hasil</span>
-    <video id="vr" playsinline controls></video>
-    <audio id="ar" controls style="display:none;width:100%"></audio>
-    <div class="ph">Menunggu…</div>
+  <div id="warn" class="warn" role="alert"><span class="dot"></span><div><b>Jangan keluar dari website ini</b><small>Tetap di halaman ini sampai selesai. Kalau keluar atau menutup tab, proses bisa mengulang dari awal.</small></div></div>
+
+  <div class="card proc" id="proc">
+    <div class="ringbox">
+      <svg viewBox="0 0 120 120"><circle class="rbg" cx="60" cy="60" r="52"/><circle id="ringfg" class="rfg" cx="60" cy="60" r="52"/></svg>
+      <div class="rc"><b id="pct">0%</b><span class="eq"><i></i><i></i><i></i><i></i><i></i></span></div>
+    </div>
+    <div class="pinfo">
+      <h3 id="stg">Menyiapkan</h3>
+      <p id="eta"></p>
+      <ol id="steps" class="steps"><li>Baca video</li><li>Bersihkan suara</li><li>Susun MP4</li><li>Selesai</li></ol>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
   </div>
-</div>
 
-<div class="presets"><em>Kekuatan</em>
-  <button data-p="ringan">Ringan</button><button data-p="kuat" class="on">Kuat</button><button data-p="maksimal">Maksimal</button>
-</div>
+  <div class="done" id="doneb"><span class="chk"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg></span><div><b>Selesai!</b><small>Suara sudah bersih. Videonya tidak diubah sama sekali.</small></div></div>
 
-<button id="nt" class="nt"></button>
-<div class="bar"><i id="bar"></i></div>
-<div class="btns">
-  <a id="dl" class="btn p off" download>Unduh MP4</a>
-  <button id="nw">Video baru</button>
-  <span id="st"></span>
-</div>
-<p class="note"><b>Boleh ditinggal.</b> Proses jalan di latar belakang dan muncul pemberitahuan saat selesai. Biar awet: pasang ke layar utama (menu ⋮ lalu "Instal aplikasi"), izinkan pemberitahuan, dan matikan penghemat baterai untuk browser ini. Jangan geser (swipe) aplikasinya dari daftar recent, karena itu menghentikan prosesnya dan tidak bisa dicegah dari website.</p>
-<p class="note">Suara dibersihkan dengan model AI peredam noise (RNNoise), lalu bagian di sela bicara diredam halus. Videonya tidak di-encode ulang, jadi kualitas, resolusi, dan FPS tetap sama persis. Hasilnya MP4 (suara jadi mono) untuk file MP4/MOV (H.264, H.265, VP9, AV1). Kalau masih ada suara sekitar, pilih Maksimal. Kalau ada kata yang ikut hilang, pilih Ringan.</p>
+  <div class="panes">
+    <div class="pane"><span>Asli</span><video id="v" playsinline controls></video></div>
+    <div class="pane" id="rp"><span>Hasil</span>
+      <video id="vr" playsinline controls></video>
+      <audio id="ar" controls style="display:none;width:100%"></audio>
+      <div class="ph"><i></i><i></i><i></i>Menunggu hasil</div>
+    </div>
+  </div>
+
+  <div class="card ctl">
+    <div class="lbl">Kekuatan peredam noise</div>
+    <div class="seg">
+      <button data-p="ringan"><b>Ringan</b><small>Suara natural</small></button>
+      <button data-p="kuat" class="on"><b>Kuat</b><small>Seimbang</small></button>
+      <button data-p="maksimal"><b>Maksimal</b><small>Paling bersih</small></button>
+    </div>
+    <div id="chips" class="chips"></div>
+  </div>
+
+  <div class="btns">
+    <a id="dl" class="btn p off" download>Unduh MP4</a>
+    <button id="nw">Video baru</button>
+    <button id="del" class="del">Hapus video</button>
+  </div>
+  <p id="st" class="status"></p>
+  <p class="note">Suara dibersihkan dengan model AI peredam noise (RNNoise), lalu bagian di sela bicara diredam halus. Hasilnya MP4 dengan suara mono. Kalau masih ada suara sekitar, pilih Maksimal. Kalau ada kata yang ikut hilang, pilih Ringan. Setelah selesai, video dan hasil disimpan di HP ini sampai kamu menghapusnya.</p>
 </section>
 </main>
+
+<div id="modal" class="modal"><div class="mbox"><div class="mic">⚠️</div><h3>Jangan keluar dari website ini</h3><p>Biarkan halaman ini tetap terbuka sampai prosesnya selesai. Kalau kamu keluar atau menutup tab, proses bisa mengulang dari awal.</p><button id="ok" class="btn p">Mengerti, saya tunggu</button></div></div>
+<div id="toast" class="toast"></div>
+
 <script src="mp4box.all.min.js"></script>
 <script src="mp4-muxer.js"></script>
 <script src="core.js"></script>
