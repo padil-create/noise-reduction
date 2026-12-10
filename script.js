@@ -1,9 +1,75 @@
 const $=id=>document.getElementById(id);
 const LV={ringan:{passes:1,w:.75,atten:.5},kuat:{passes:1,w:1,atten:.15},maksimal:{passes:2,w:1,atten:.03}};
-let level='kuat',job=0,mono=null,sr=48000,demuxed=null,demuxErr='',cache={},outUrl=null;
+let level='kuat',job=0,sr=48000,ready=false,demuxed=null,demuxErr='',outUrl=null,prep=null,fileId=0,busy=false,lastN=-1;
+const T0=document.title;
 const st=t=>{$('st').textContent=t},prog=p=>{$('bar').style.width=Math.min(100,p*100)+'%'};
 
+/* ---------- Latar belakang + pemberitahuan ---------- */
+let swReg=null,lockRel=null;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(r=>{swReg=r}).catch(()=>{});
+// audio hening yang terus diputar: browser menganggap tab ini "sedang memutar media" jadi tidak dibekukan saat ditinggal
+const keep=new Audio();keep.loop=true;
+{const y=new Float32Array(16000);for(let i=0;i<y.length;i++)y[i]=(Math.random()-.5)*0.0004;keep.src=URL.createObjectURL(wav(y,8000))}
+function bgOn(){
+  busy=true;lastN=-1;
+  keep.play().catch(()=>{});
+  if(navigator.locks&&!lockRel)navigator.locks.request('bersihin-proses',()=>new Promise(r=>{lockRel=r})).catch(()=>{});
+  if('mediaSession' in navigator){
+    navigator.mediaSession.metadata=new MediaMetadata({title:'Bersihin',artist:'Memproses video…'});
+    navigator.mediaSession.playbackState='playing';
+    for(const a of ['play','pause'])try{navigator.mediaSession.setActionHandler(a,()=>keep.play().catch(()=>{}))}catch(e){}
+  }
+}
+function bgOff(){
+  busy=false;keep.pause();document.title=T0;
+  if(lockRel){lockRel();lockRel=null}
+  if('mediaSession' in navigator){navigator.mediaSession.playbackState='none';navigator.mediaSession.metadata=null}
+}
+async function notify(title,body,tag,o={}){
+  try{
+    if(!('Notification' in window)||Notification.permission!=='granted')return;
+    const reg=swReg||await navigator.serviceWorker.ready;
+    await reg.showNotification(title,{body,tag,icon:'icon-192.png',badge:'icon-192.png',...o});
+  }catch(e){}
+}
+async function closeNotif(tag){try{const r=swReg||await navigator.serviceWorker.ready;(await r.getNotifications({tag})).forEach(n=>n.close())}catch(e){}}
+function report(p,label){
+  const n=Math.round(p*100);
+  prog(p);st(label+' '+n+'%');document.title=n+'% · Bersihin';
+  const k=Math.floor(p*10);
+  if(k!==lastN){
+    lastN=k;
+    if('mediaSession' in navigator&&navigator.mediaSession.metadata)navigator.mediaSession.metadata=new MediaMetadata({title:'Bersihin',artist:label+' '+n+'%'});
+    if(document.hidden)notify('Bersihin: '+label,n+'% selesai','bersihin-proses',{silent:true});
+  }
+}
+function finishNotice(ok,msg){
+  bgOff();closeNotif('bersihin-proses');
+  if(document.hidden)notify(ok?'Bersihin selesai ✓':'Bersihin gagal',msg,'bersihin-selesai',{vibrate:[200,100,200],requireInteraction:ok});
+}
+const nt=$('nt');
+function syncNt(){nt.style.display=('Notification' in window&&Notification.permission==='default')?'inline-block':'none'}
+nt.onclick=()=>Notification.requestPermission().then(syncNt);syncNt();
+window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
+
+/* ---------- Worker ---------- */
+let worker=null,wid=0;const waits={};
+function getWorker(){
+  if(worker)return worker;
+  worker=new Worker('worker.js');
+  worker.onmessage=e=>{
+    const d=e.data,w=waits[d.id];if(!w)return;
+    if(d.t==='p')w.onp&&w.onp(d.p);
+    else{delete waits[d.id];d.t==='err'?w.rej(new Error(d.m)):w.res(d)}
+  };
+  worker.onerror=e=>{for(const k in waits){waits[k].rej(new Error('Worker gagal: '+(e.message||'tidak diketahui')));delete waits[k]}};
+  return worker;
+}
+function wcall(msg,onp,transfer){return new Promise((res,rej)=>{const id=++wid;waits[id]={res,rej,onp};getWorker().postMessage({...msg,id},transfer||[])})}
+
+/* ---------- UI ---------- */
 const dz=$('dz');
+dz.addEventListener('click',()=>{keep.play().then(()=>{setTimeout(()=>{if(!busy)keep.pause()},60000)}).catch(()=>{})});
 ['dragover','dragenter'].forEach(e=>dz.addEventListener(e,ev=>{ev.preventDefault();dz.classList.add('on')}));
 ['dragleave','drop'].forEach(e=>dz.addEventListener(e,()=>dz.classList.remove('on')));
 dz.addEventListener('drop',ev=>{ev.preventDefault();if(ev.dataTransfer.files[0])load(ev.dataTransfer.files[0])});
@@ -14,12 +80,11 @@ document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
   run();
 });
 
-let prep=null,fileId=0;
 async function load(f){
-  const fid=++fileId;job++;cache={};demuxed=null;mono=null;demuxErr='';
+  const fid=++fileId;job++;demuxed=null;ready=false;demuxErr='';
+  bgOn();
   $('v').src=URL.createObjectURL(f);
   $('app').style.display='block';dz.style.display='none';
-  // Semua persiapan (baca audio + baca struktur video) selesai dulu sebelum hasil dibuat
   prep=(async()=>{
     st('Membaca audio…');prog(0.02);
     const ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
@@ -30,9 +95,11 @@ async function load(f){
     let dm=null,de='';
     try{dm=await Core.demux(await f.arrayBuffer())}catch(e){de=e.message||String(e)}
     if(fid!==fileId)return;
-    sr=buf.sampleRate;demuxed=dm;demuxErr=de;mono=m;
+    await wcall({cmd:'init',buf:m.buffer,sr:buf.sampleRate},null,[m.buffer]);
+    if(fid!==fileId)return;
+    sr=buf.sampleRate;demuxed=dm;demuxErr=de;ready=true;
   })();
-  try{await prep}catch(e){st('Gagal membaca video: '+(e.message||e)+'. Coba file MP4/MOV.');prog(0);return}
+  try{await prep}catch(e){st('Gagal membaca video: '+(e.message||e)+'. Coba file MP4/MOV.');prog(0);finishNotice(false,'Video tidak bisa dibaca.');return}
   if(fid!==fileId)return;
   await run();
 }
@@ -40,20 +107,18 @@ async function load(f){
 async function run(){
   if(!prep)return;
   try{await prep}catch(e){return}
-  if(!mono)return;
+  if(!ready)return;
   const id=++job,L=LV[level];
+  bgOn();
   $('dl').classList.add('off');$('rp').classList.remove('ready');$('rp').querySelector('span').textContent='Hasil (memproses…)';
   try{
-    if(!cache[L.passes]){
-      const r=await Core.denoise(mono,L.passes,p=>{if(id===job){prog(p*.85);st('Membersihkan audio… '+Math.round(p*100)+'%')}});
-      if(id!==job)return;cache[L.passes]=r;
-    }
-    const c=cache[L.passes];
-    let y=Core.finalize(mono,c.clean,c.vad,sr,L.w,L.atten),blob,name;
+    const r=await wcall({cmd:'run',passes:L.passes,w:L.w,atten:L.atten},p=>{if(id===job)report(p*.85,'Membersihkan audio')});
+    if(id!==job)return;
+    let y=r.y,blob,name;
     if(demuxed){
       const pad=Math.round(demuxed.delayUs/1e6*sr);
       if(pad){const z=new Float32Array(pad+y.length);z.set(y,pad);y=z}
-      st('Menyusun MP4…');prog(.9);
+      report(.9,'Menyusun MP4');
       const enc=await encodeAudio(y,sr);
       if(id!==job)return;
       const out=Core.mux(demuxed,{codec:enc.codec,ch:1,sr:enc.sr},m=>enc.chunks.forEach(k=>m.addAudioChunk(k.chunk,k.meta)));
@@ -70,7 +135,8 @@ async function run(){
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
     prog(0);
     st(isV?'Selesai. Video dan FPS sama persis dengan aslinya, hanya suaranya diganti.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
-  }catch(e){st('Gagal: '+(e.message||e));prog(0)}
+    finishNotice(true,'Video sudah bersih. Ketuk untuk membuka dan mengunduh.');
+  }catch(e){if(id===job){st('Gagal: '+(e.message||e));prog(0);finishNotice(false,String(e.message||e))}}
 }
 
 async function encodeAudio(y,sr){

@@ -15,7 +15,7 @@ async function denoise(x,passes,prog){
       if(ps===0)vad[k]=p;
       // keluaran RNNoise tertunda 2 frame (diukur lewat tes korelasi)
       if(k>1)for(let i=0;i<FS;i++){const t=(k-2)*FS+i;if(t<n)out[t]=fr[i]/32768}
-      if(k%500===0){prog((ps+k/F)/passes);await new Promise(r=>setTimeout(r))}
+      if(k%500===0){prog((ps+k/F)/passes);if(!root.NOYIELD)await new Promise(r=>setTimeout(r))}
     }
     st.destroy();cur=out;
   }

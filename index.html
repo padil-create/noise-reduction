@@ -5,6 +5,9 @@
 <title>Bersihin – Hapus Noise Suara Video</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#d9480f">
+<link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
 <main>
@@ -12,6 +15,8 @@
   <div class="logo">B</div>
   <div><h1>Bersihin</h1><p class="sub">Hapus suara angin, motor, dan alam. Yang terdengar tinggal suara orang bicara.</p></div>
 </header>
+
+<button id="nt" class="nt">🔔 Aktifkan pemberitahuan saat selesai</button>
 
 <label class="drop" id="dz"><input id="f" type="file" accept="video/*" hidden>
   <div class="ic">⬆</div><b>Pilih video</b><span>atau seret ke sini. Diproses di browser, tidak diunggah.</span>
@@ -36,10 +41,10 @@
   <a id="dl" class="btn p off" download>Unduh MP4</a>
   <span id="st"></span>
 </div>
-<p class="note">Suara dibersihkan dengan model AI peredam noise (RNNoise), lalu bagian di sela bicara diredam halus. Videonya sendiri tidak di-encode ulang, jadi kualitas, resolusi, dan FPS tetap sama persis. Hasilnya MP4 (suara jadi mono). Format yang didukung untuk MP4: file MP4/MOV (H.264, H.265, VP9, AV1). Kalau masih ada suara sekitar, pilih Maksimal. Kalau ada kata yang ikut hilang, pilih Ringan.</p>
+<p class="note"><b>Boleh ditinggal.</b> Proses jalan di latar belakang dan muncul pemberitahuan saat selesai. Biar awet: pasang ke layar utama (menu ⋮ lalu "Instal aplikasi"), izinkan pemberitahuan, dan matikan penghemat baterai untuk browser ini. Jangan geser (swipe) aplikasinya dari daftar recent, karena itu menghentikan prosesnya dan tidak bisa dicegah dari website.</p>
+<p class="note">Suara dibersihkan dengan model AI peredam noise (RNNoise), lalu bagian di sela bicara diredam halus. Videonya tidak di-encode ulang, jadi kualitas, resolusi, dan FPS tetap sama persis. Hasilnya MP4 (suara jadi mono) untuk file MP4/MOV (H.264, H.265, VP9, AV1). Kalau masih ada suara sekitar, pilih Maksimal. Kalau ada kata yang ikut hilang, pilih Ringan.</p>
 </section>
 </main>
-<script src="rnnoise-bundle.js"></script>
 <script src="mp4box.all.min.js"></script>
 <script src="mp4-muxer.js"></script>
 <script src="core.js"></script>

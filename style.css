@@ -45,3 +45,5 @@ button.p{background:linear-gradient(135deg,var(--ac),var(--ac2));border:0;color:
 button:disabled{opacity:.45;cursor:default}
 #st{color:var(--mut);font-size:14px}
 .note{font-size:13px;color:var(--mut);margin:14px 2px 0}
+
+.nt{display:none;margin:0 0 14px;border-radius:999px;padding:8px 16px;font-size:14px;border-color:var(--ac);color:var(--ac)}
