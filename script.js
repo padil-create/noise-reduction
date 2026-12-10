@@ -39,11 +39,10 @@ function confetti(){
   })();
 })();
 let lastFile=null,mkey='',stageName='',stageT=0,mono=null,etaBase=null,runningDn=false;
-const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('bersihin',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
-async function kvSet(k,v){const d=await idb();return new Promise((res,rej)=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})}
-async function kvGet(k){const d=await idb();return new Promise((res,rej)=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
-async function kvDelPrefix(p){const d=await idb();return new Promise(res=>{const t=d.transaction('kv','readwrite'),o=t.objectStore('kv');o.openKeyCursor().onsuccess=e=>{const c=e.target.result;if(c){if(String(c.key).startsWith(p))o.delete(c.key);c.continue()}};t.oncomplete=()=>res();t.onerror=()=>res()})}
-async function kvClear(){const d=await idb();return new Promise(res=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').clear();t.oncomplete=()=>res();t.onerror=()=>res()})}
+try{indexedDB.deleteDatabase('bersihin')}catch(e){}
+// pemberi jeda ke UI tanpa terkena pelambatan timer di tab latar belakang
+const yieldUI=(()=>{const c=new MessageChannel();let q=[];c.port1.onmessage=()=>{const f=q;q=[];f.forEach(x=>x())};return()=>new Promise(r=>{q.push(r);c.port2.postMessage(0)})})();
+const T={};const fmtS=ms=>{const s=Math.round(ms/1000);return s>=60?Math.floor(s/60)+' mnt '+(s%60)+' dtk':s+' dtk'};
 const st=t=>{$('st').textContent=t},prog=p=>{$('bar').style.width=Math.min(100,p*100)+'%'};
 // tahap yang sedang jalan + hitungan detik, supaya kelihatan masih bekerja atau macet
 const stage=n=>{stageName=n;stageT=Date.now();st(n+'…');$('stg').textContent=n;$('eta').textContent='';B.classList.add('ind');setStep(0)};
@@ -122,7 +121,7 @@ window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnV
 
 /* ---------- Worker paralel: audio dipotong 60 detik, tiap potongan disimpan setelah selesai ---------- */
 let pool=[],wid=0;const waits={};
-const NW=Math.max(1,Math.min(4,(navigator.hardwareConcurrency||4)-1)),SEG=2880000;
+const NW=Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-1)),SEG=2880000;
 function killPool(){pool.forEach(w=>w.terminate());pool=[];for(const k in waits){waits[k].rej(new Error('dibatalkan'));delete waits[k]}}
 function newPool(){
   killPool();
@@ -142,13 +141,8 @@ async function denoiseAll(passes,tok,onp){
     for(;;){
       if(tok!==job)return;
       const i=next++;if(i>=nseg)return;
-      const start=i*SEG,end=Math.min(n,start+SEG),key='seg|'+mkey+'|'+passes+'|'+i;
-      let r=await kvGet(key).catch(()=>null);
-      if(!(r&&r.clean&&r.vad&&r.clean.length===end-start)){
-        const warm=i?48000:0,a=start-warm,b=Math.min(n,end+48000);
-        r=await segCall(w,{buf:mono.slice(a,b).buffer,passes,warm,len:end-start},p=>{part[i]=p;rep()});
-        kvSet(key,{clean:r.clean,vad:r.vad}).catch(()=>{});
-      }
+      const start=i*SEG,end=Math.min(n,start+SEG),warm=i?48000:0,a=start-warm,b=Math.min(n,end+48000);
+      const r=await segCall(w,{buf:mono.slice(a,b).buffer,passes,warm,len:end-start},p=>{part[i]=p;rep()});
       clean.set(r.clean,start);vad.set(r.vad,start/480);
       part[i]=0;done[i]=1;rep();
     }
@@ -168,7 +162,7 @@ document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
   level=b.dataset.p;
   document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));
   syncNt();
-  if(!prep&&lastFile)load(lastFile,true);else run();
+  run();
 });
 
 // hentikan proses, lepas video, dan kosongkan semua data tersimpan
@@ -181,67 +175,67 @@ async function wipe(){
   $('rp').classList.remove('ready');$('rp').querySelector('span').textContent='Hasil';
   $('dl').classList.add('off');$('dl').removeAttribute('href');prog(0);st('');
   B.classList.remove('has-file','is-done','is-busy','ind');$('modal').classList.remove('show');setRing(0);setStep(-1);$('chips').innerHTML='';
-  await kvClear();
 }
 // video baru otomatis menghapus yang lama (kecuali melanjutkan proses video yang sama)
-async function load(f,resume){
-  if(!resume)await wipe();
+async function load(f){
+  await wipe();
   const fid=++fileId;job++;demuxed=null;ready=false;demuxErr='';
-  bgOn();lastFile=f;setRing(0);if(!resume)$('modal').classList.add('show');
-  if(!resume)kvSet('input',{blob:f,name:f.name,level}).then(()=>kvSet('state','processing')).catch(()=>{});
+  bgOn();lastFile=f;setRing(0);$('modal').classList.add('show');T.t0=Date.now();
   if(inUrl)URL.revokeObjectURL(inUrl);
   inUrl=URL.createObjectURL(f);$('v').src=inUrl;
   $('app').style.display='block';dz.style.display='none';
   mkey=f.name+'|'+f.size;etaBase=null;newPool();
   prep=(async()=>{
     let m,rate;
-    const saved=await kvGet('mono').catch(()=>null);
-    if(saved&&saved.key===mkey&&saved.buf){m=saved.buf;rate=saved.sr;stage('Memuat audio yang sudah dibaca')}
-    else{
-      kvDelPrefix('seg|').catch(()=>{});
-      stage('Membaca audio');prog(0.02);
-      const ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
-      const buf=await Promise.race([ac.decodeAudioData(await f.arrayBuffer()),new Promise((_,rej)=>setTimeout(()=>rej(new Error('membaca audio terlalu lama (lebih dari 5 menit)')),300000))]);
-      ac.close();
-      m=new Float32Array(buf.length);rate=buf.sampleRate;
-      for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)m[i]+=d[i]/buf.numberOfChannels}
-      kvSet('mono',{key:mkey,buf:m,sr:rate}).catch(()=>{});
+    stage('Membaca audio');prog(0.02);
+    const ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+    let buf=await Promise.race([ac.decodeAudioData(await f.arrayBuffer()),new Promise((_,rej)=>setTimeout(()=>rej(new Error('membaca audio terlalu lama (lebih dari 5 menit)')),300000))]);
+    ac.close();
+    T.dec=Date.now();
+    m=new Float32Array(buf.length);rate=buf.sampleRate;
+    const inv=1/buf.numberOfChannels;
+    for(let c=0;c<buf.numberOfChannels;c++){
+      const d=buf.getChannelData(c);
+      for(let s0=0;s0<d.length;s0+=2097152){const s1=Math.min(d.length,s0+2097152);for(let i=s0;i<s1;i++)m[i]+=d[i]*inv;await yieldUI()}
     }
+    buf=null;
     stage('Membaca struktur video');
     let dm=null,de='';
     try{dm=await Core.demuxFile(f)}catch(e1){try{dm=await Core.demux(await f.arrayBuffer())}catch(e2){de=e2.message||String(e2)}}
     stageName='';
     if(fid!==fileId)return;
-    mono=m;sr=rate;demuxed=dm;demuxErr=de;ready=true;
+    mono=m;sr=rate;demuxed=dm;demuxErr=de;ready=true;T.prep=Date.now();
   })();
   try{await prep}catch(e){stageName='';console.error(e);st('Gagal saat membaca video: '+(e.message||e)+'. Ketuk Video baru lalu coba lagi.');prog(0);finishNotice(false,'Video tidak bisa dibaca.');return}
   if(fid!==fileId)return;
-  await run();
+  await run(true);
 }
 
-async function run(){
+async function run(first){
   if(!prep)return;
   try{await prep}catch(e){return}
   if(!ready)return;
   const id=++job,L=LV[level];
   if(runningDn)newPool();
-  bgOn();etaBase=null;
+  bgOn();etaBase=null;T.r0=Date.now();
   $('dl').classList.add('off');$('rp').classList.remove('ready');$('rp').querySelector('span').textContent='Hasil (memproses…)';
   let phase='membersihkan audio';
   try{
     runningDn=true;
     const r=await denoiseAll(L.passes,id,p=>{if(id===job)report(p*.85,'Membersihkan audio')});
     if(!r||id!==job)return;
+    T.dn=Date.now();
     phase='menggabung audio';
-    const y=Core.finalize(mono,r.clean,r.vad,sr,L.w,L.atten,r.clean);
+    let y=await Core.finalize(mono,r.clean,r.vad,sr,L.w,L.atten,r.clean,yieldUI);
     let blob,name;
     if(demuxed){
       phase='meng-encode audio';report(.9,'Menyusun MP4');
       const enc=await encodeAudio(y,sr,Math.round(demuxed.delayUs/1e6*sr));
+      y=null;T.enc=Date.now();
       if(id!==job)return;
       phase='menyusun MP4';
       blob=await Core.muxStream(demuxed,{codec:enc.codec,ch:1,sr:enc.sr,items:enc.chunks.map(k=>({ts:k.chunk.timestamp,add:m=>m.addAudioChunk(k.chunk,k.meta)}))},p=>{if(id===job)report(.92+.08*p,'Menyusun MP4')});
-      name='video-bersih.mp4';
+      name='video-bersih.mp4';T.mux=Date.now();
     }else{
       phase='membuat WAV';blob=wav(y,sr);name='audio-bersih.wav';
     }
@@ -253,8 +247,9 @@ async function run(){
     $('dl').href=outUrl;$('dl').download=name;$('dl').textContent=isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
     prog(0);setRing(1);setStep(4);B.classList.add('is-done');setChips(lastFile&&lastFile.size,blob.size);confetti();
-    st(isV?'Selesai. Video dan FPS sama persis dengan aslinya, hanya suaranya diganti.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
-    kvSet('output',{blob,name,isV}).then(()=>kvSet('state','done')).then(()=>kvSet('tries',0)).catch(()=>{});
+    const pt=[];if(first)pt.push('baca '+fmtS(T.prep-T.t0));pt.push('bersihkan '+fmtS(T.dn-T.r0),'encode '+fmtS(T.enc-T.dn),'susun '+fmtS(T.mux-T.enc));
+    const rincian=isV?' ('+pt.join(' · ')+')':'';
+    st(isV?'Selesai dalam '+fmtS(Date.now()-(first?T.t0:T.r0))+rincian+'. Video dan FPS sama persis dengan aslinya.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
     finishNotice(true,'Video sudah bersih. Ketuk untuk membuka dan mengunduh.');
   }catch(e){
     if(id===job){console.error(e);const m='Gagal saat '+phase+': '+(e.message||e);st(m);prog(0);finishNotice(false,m)}
@@ -275,7 +270,7 @@ async function encodeAudio(y,sr,pad){
       if(from+m>0){const a=Math.max(0,from);data.set(y.subarray(a,from+m),a-from)}
       const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:m,numberOfChannels:1,timestamp:Math.round(o/sr*1e6),data});
       ae.encode(ad);ad.close();
-      if(ae.encodeQueueSize>40)await new Promise(r=>setTimeout(r,4));
+      if(ae.encodeQueueSize>40)await yieldUI();else if(((o/4800)|0)%30===0)await yieldUI();
       if(err)throw err;
     }
     await ae.flush();ae.close();
@@ -292,38 +287,3 @@ function wav(y,sr){
   for(let i=0;i<y.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,y[i]))*32767,true);
   return new Blob([b],{type:'audio/wav'});
 }
-
-/* ---------- Pulihkan kalau halaman sempat ditutup sistem ---------- */
-function showRestored(file,out,msg){
-  B.classList.add('has-file');if(out){B.classList.add('is-done');setStep(4)}
-  lastFile=file;if(inUrl)URL.revokeObjectURL(inUrl);inUrl=URL.createObjectURL(file);$('v').src=inUrl;
-  $('app').style.display='block';dz.style.display='none';
-  if(out){
-    outUrl=URL.createObjectURL(out.blob);
-    $('vr').style.display=out.isV?'block':'none';$('ar').style.display=out.isV?'none':'block';
-    (out.isV?$('vr'):$('ar')).src=outUrl;
-    $('dl').href=outUrl;$('dl').download=out.name;$('dl').textContent=out.isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
-    $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
-    $('v').onloadedmetadata=()=>setChips(file.size,out.blob.size);
-  }
-  st(msg);
-}
-(async()=>{
-  try{
-    const inp=await kvGet('input'),state=await kvGet('state');
-    if(!inp||!inp.blob)return;
-    if(inp.level&&LV[inp.level]){level=inp.level;document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x.dataset.p===level))}
-    const file=new File([inp.blob],inp.name||'video',{type:inp.blob.type});
-    if(state==='done'){
-      const out=await kvGet('output');
-      if(out&&out.blob)return showRestored(file,out,'Hasil terakhir dipulihkan. Ketuk "Video baru" untuk mulai dari awal.');
-    }
-    if(state==='processing'){
-      const tries=(await kvGet('tries'))||0;
-      if(tries>=3){await kvSet('tries',0);return showRestored(file,null,'Proses sebelumnya terhenti tiga kali (kemungkinan memori HP penuh). Pilih kekuatan untuk mencoba lagi.')}
-      await kvSet('tries',tries+1);
-      st('Halaman sempat ditutup sistem, melanjutkan dari tahap terakhir…');
-      load(file,true);
-    }
-  }catch(e){}
-})();

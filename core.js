@@ -23,7 +23,7 @@ async function denoise(x,passes,prog){
 }
 
 // 2) Campur, gate di sela bicara (halus, ada hangover), high-pass 90 Hz
-function finalize(orig,clean,vad,sr,w,atten,out){
+async function finalize(orig,clean,vad,sr,w,atten,out,yf){
   const n=orig.length,F=Math.ceil(n/FS),D=20,R=8,dil=new Uint8Array(F),fl=new Uint8Array(F);
   for(let k=0;k<F;k++)fl[k]=(vad[k]||0)>0.3?1:0;
   let last=-1e9;for(let k=0;k<F;k++){if(fl[k])last=k;if(k-last<=D)dil[k]=1}
@@ -31,15 +31,20 @@ function finalize(orig,clean,vad,sr,w,atten,out){
   const cs=new Float64Array(F+1);for(let k=0;k<F;k++)cs[k+1]=cs[k]+(dil[k]?1:atten);
   const y=out||new Float32Array(n);
   for(let k=0;k<F;k++){
+    if(yf&&(k&2047)===0)await yf();
     const a=Math.max(0,k-R),b=Math.min(F,k+R+1),g=(cs[b]-cs[a])/(b-a);
     for(let i=k*FS;i<Math.min(n,k*FS+FS);i++)y[i]=(orig[i]*(1-w)+clean[i]*w)*g;
   }
   const w0=2*Math.PI*90/sr,al=Math.sin(w0)/1.414,c=Math.cos(w0),a0=1+al;
   const b0=(1+c)/2/a0,b1=-(1+c)/a0,b2=b0,a1=-2*c/a0,a2=(1-al)/a0;
   let x1=0,x2=0,y1=0,y2=0;
-  for(let i=0;i<n;i++){
-    const xi=y[i],yo=b0*xi+b1*x1+b2*x2-a1*y1-a2*y2;
-    x2=x1;x1=xi;y2=y1;y1=yo;y[i]=Math.max(-1,Math.min(1,yo));
+  for(let s0=0;s0<n;s0+=1048576){
+    const s1=Math.min(n,s0+1048576);
+    for(let i=s0;i<s1;i++){
+      const xi=y[i],yo=b0*xi+b1*x1+b2*x2-a1*y1-a2*y2;
+      x2=x1;x1=xi;y2=y1;y1=yo;y[i]=Math.max(-1,Math.min(1,yo));
+    }
+    if(yf)await yf();
   }
   return y;
 }
@@ -144,7 +149,7 @@ function mux(v,audio,addAudio){
 class BlobSink{
   constructor(){this.segs=[]}
   write(data,pos){
-    const buf=data.slice(),end=pos+buf.length,out=[];
+    const buf=data.length<1048576?data.slice():data,end=pos+buf.length,out=[];
     for(const s of this.segs){
       const se=s.pos+s.buf.length;
       if(se<=pos||s.pos>=end){out.push(s);continue}
