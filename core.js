@@ -4,7 +4,7 @@ const FS=480;
 
 // 1) RNNoise: model neural untuk memisahkan suara bicara dari noise (angin, motor, alam, dll)
 async function denoise(x,passes,prog){
-  const rn=await root.RnnoiseLib.load();
+  const rn=root.__rn||(root.__rn=await root.RnnoiseLib.load());
   const n=x.length,F=Math.ceil(n/FS)+2,vad=new Float32Array(F);
   let cur=x;
   for(let ps=0;ps<passes;ps++){
@@ -23,13 +23,13 @@ async function denoise(x,passes,prog){
 }
 
 // 2) Campur, gate di sela bicara (halus, ada hangover), high-pass 90 Hz
-function finalize(orig,clean,vad,sr,w,atten){
+function finalize(orig,clean,vad,sr,w,atten,out){
   const n=orig.length,F=Math.ceil(n/FS),D=20,R=8,dil=new Uint8Array(F),fl=new Uint8Array(F);
   for(let k=0;k<F;k++)fl[k]=(vad[k]||0)>0.3?1:0;
   let last=-1e9;for(let k=0;k<F;k++){if(fl[k])last=k;if(k-last<=D)dil[k]=1}
   last=1e9;for(let k=F-1;k>=0;k--){if(fl[k])last=k;if(last-k<=D)dil[k]=1}
   const cs=new Float64Array(F+1);for(let k=0;k<F;k++)cs[k+1]=cs[k]+(dil[k]?1:atten);
-  const y=new Float32Array(n);
+  const y=out||new Float32Array(n);
   for(let k=0;k<F;k++){
     const a=Math.max(0,k-R),b=Math.min(F,k+R+1),g=(cs[b]-cs[a])/(b-a);
     for(let i=k*FS;i<Math.min(n,k*FS+FS);i++)y[i]=(orig[i]*(1-w)+clean[i]*w)*g;

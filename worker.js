@@ -1,20 +1,14 @@
-/* Pemrosesan berat jalan di sini (Web Worker), supaya tidak ikut diperlambat saat tab di latar belakang */
+/* Memproses satu potongan audio (sekitar 60 detik). Beberapa worker jalan paralel. */
 self.window=self;self.NOYIELD=true;
 importScripts('rnnoise-bundle.js','core.js');
-let mono=null,sr=48000,cache={};
+const FS=480;
 self.onmessage=async e=>{
   const d=e.data;
-  if(d.cmd==='init'){mono=new Float32Array(d.buf);sr=d.sr;cache=d.cache||{};postMessage({t:'ready',id:d.id})}
-  else if(d.cmd==='run'){
-    try{
-      if(!cache[d.passes]){
-        cache[d.passes]=await Core.denoise(mono,d.passes,p=>postMessage({t:'p',id:d.id,p}));
-        // salinan untuk disimpan di HP: kalau halaman ditutup, tahap ini tidak perlu diulang
-        const cc=cache[d.passes].clean.slice(),vv=cache[d.passes].vad.slice();
-        postMessage({t:'cache',id:d.id,passes:d.passes,clean:cc,vad:vv},[cc.buffer,vv.buffer]);
-      }
-      const c=cache[d.passes],y=Core.finalize(mono,c.clean,c.vad,sr,d.w,d.atten);
-      postMessage({t:'done',id:d.id,y},[y.buffer]);
-    }catch(err){postMessage({t:'err',id:d.id,m:String((err&&err.message)||err)})}
-  }
+  try{
+    const r=await Core.denoise(new Float32Array(d.buf),d.passes,p=>postMessage({t:'p',id:d.id,p}));
+    // buang bagian pemanasan di awal dan konteks tambahan di akhir
+    const f0=Math.round(d.warm/FS),nf=Math.ceil(d.len/FS);
+    const clean=r.clean.slice(d.warm,d.warm+d.len),vad=r.vad.slice(f0,f0+nf);
+    postMessage({t:'done',id:d.id,clean,vad},[clean.buffer,vad.buffer]);
+  }catch(err){postMessage({t:'err',id:d.id,m:String((err&&err.message)||err)})}
 };
