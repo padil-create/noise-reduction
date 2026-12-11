@@ -148,7 +148,7 @@ window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnV
 
 /* ---------- Worker paralel: audio dipotong 60 detik, tiap potongan disimpan setelah selesai ---------- */
 let pool=[],wid=0;const waits={};
-const NW=Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-1)),SEG=2880000;
+const NW=Math.max(1,Math.min(6,(navigator.hardwareConcurrency||4)-1));
 function killPool(){pool.forEach(w=>w.terminate());pool=[];for(const k in waits){waits[k].rej(new Error('dibatalkan'));delete waits[k]}}
 function newPool(){
   killPool();
@@ -156,19 +156,24 @@ function newPool(){
     const w=new Worker('worker.js');
     w.onmessage=e=>{const d=e.data,q=waits[d.id];if(!q)return;if(d.t==='p')q.onp&&q.onp(d.p);else{delete waits[d.id];d.t==='err'?q.rej(new Error(d.m)):q.res(d)}};
     w.onerror=e=>{for(const k in waits){waits[k].rej(new Error('Worker gagal: '+(e.message||'tidak diketahui')));delete waits[k]}};
+    w.postMessage({cmd:'warm'});
     pool.push(w);
   }
 }
+function ensurePool(){if(!pool.length)newPool()}
 function segCall(w,msg,onp){return new Promise((res,rej)=>{const id=++wid;waits[id]={res,rej,onp};w.postMessage({...msg,id},[msg.buf])})}
 async function denoiseAll(passes,tok,onp){
-  const n=mono.length,nseg=Math.ceil(n/SEG),clean=new Float32Array(n),vad=new Float32Array(Math.ceil(n/480)+4);
+  const n=mono.length;
+  // jumlah potongan kelipatan jumlah worker (maks 60 dtk per potongan), minimal 6 dtk
+  let k=1;while(n/48000/(NW*k)>60)k++;
+  const SEG=Math.max(6*48000,Math.ceil(n/(NW*k)/480)*480),WP=24000,nseg=Math.ceil(n/SEG),clean=new Float32Array(n),vad=new Float32Array(Math.ceil(n/480)+4);
   const part=new Float32Array(nseg),done=new Uint8Array(nseg);let next=0;
   const rep=()=>{let t=0;for(let i=0;i<nseg;i++)t+=done[i]+part[i];onp(t/nseg)};
   async function lane(w){
     for(;;){
       if(tok!==job)return;
       const i=next++;if(i>=nseg)return;
-      const start=i*SEG,end=Math.min(n,start+SEG),warm=i?48000:0,a=start-warm,b=Math.min(n,end+48000);
+      const start=i*SEG,end=Math.min(n,start+SEG),warm=i?WP:0,a=start-warm,b=Math.min(n,end+WP);
       const r=await segCall(w,{buf:mono.slice(a,b).buffer,passes,warm,len:end-start},p=>{part[i]=p;rep()});
       clean.set(r.clean,start);vad.set(r.vad,start/480);
       part[i]=0;done[i]=1;rep();
@@ -197,7 +202,7 @@ document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
 // hentikan proses, lepas video, dan kosongkan semua data tersimpan
 async function wipe(){
   job++;fileId++;prep=null;ready=false;mono=null;demuxed=null;lastFile=null;runningDn=false;etaBase=null;
-  killPool();bgOff();stageName='';
+  if(runningDn)killPool();bgOff();stageName='';
   if(outUrl){URL.revokeObjectURL(outUrl);outUrl=null}
   if(inUrl){URL.revokeObjectURL(inUrl);inUrl=null}
   for(const id of ['v','vr','ar']){const e=$(id);e.pause();e.removeAttribute('src');e.load()}
@@ -213,7 +218,7 @@ async function load(f){
   if(inUrl)URL.revokeObjectURL(inUrl);
   inUrl=URL.createObjectURL(f);$('v').src=inUrl;
   $('app').style.display='block';dz.style.display='none';
-  mkey=f.name+'|'+f.size;etaBase=null;newPool();
+  mkey=f.name+'|'+f.size;etaBase=null;ensurePool();
   prep=(async()=>{
     let m,rate;
     stage('Membaca audio');prog(0.02);
@@ -317,3 +322,5 @@ function wav(y,sr){
   for(let i=0;i<y.length;i++)d.setInt16(44+i*2,Math.max(-1,Math.min(1,y[i]))*32767,true);
   return new Blob([b],{type:'audio/wav'});
 }
+// panaskan worker selagi kamu memilih video, supaya model AI sudah siap saat dibutuhkan
+setTimeout(()=>{try{ensurePool()}catch(e){}},400);

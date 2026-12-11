@@ -5,6 +5,7 @@ const FS=480;
 self.onmessage=async e=>{
   const d=e.data;
   try{
+    if(d.cmd==='warm'){self.__rn||(self.__rn=await self.RnnoiseLib.load());return}
     const r=await Core.denoise(new Float32Array(d.buf),d.passes,p=>postMessage({t:'p',id:d.id,p}));
     // buang bagian pemanasan di awal dan konteks tambahan di akhir
     const f0=Math.round(d.warm/FS),nf=Math.ceil(d.len/FS);
