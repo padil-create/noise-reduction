@@ -11,8 +11,23 @@ function wakeOff(){try{wl&&wl.release()}catch(e){}wl=null}
 const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const fmtB=n=>n>=1e6?(n/1e6).toFixed(1)+' MB':Math.round(n/1e3)+' KB';
 function setChips(inB,outB){
-  const d=$('v').duration;
-  $('chips').innerHTML=[d?'⏱ '+fmtT(d):'',inB?'Asli '+fmtB(inB):'',outB?'Hasil '+fmtB(outB):'','Mode '+level].filter(Boolean).map(t=>'<span>'+t+'</span>').join('');
+  const d=$('v').duration,t=[];
+  if(T.db!=null)t.push(['Noise di jeda bicara','−'+Math.round(T.db)+' dB',1]);
+  if(d)t.push(['Durasi',fmtT(d)]);
+  if(inB&&outB)t.push(['Ukuran',fmtB(inB)+' → '+fmtB(outB)]);
+  t.push(['Mode',level[0].toUpperCase()+level.slice(1)]);
+  $('chips').innerHTML=t.map(x=>'<div'+(x[2]?' class="hl"':'')+'><small>'+x[0]+'</small><b>'+x[1]+'</b></div>').join('');
+}
+// seberapa turun noise di bagian sela bicara (20% frame paling pelan pada audio asli)
+async function noiseDb(a,b){
+  const FS=480,F=Math.floor(Math.min(a.length,b.length)/FS);if(F<50)return null;
+  const ea=new Float32Array(F),eb=new Float32Array(F);
+  for(let k=0;k<F;k++){let sa=0,sb=0;for(let i=k*FS,e=i+FS;i<e;i++){sa+=a[i]*a[i];sb+=b[i]*b[i]}ea[k]=sa;eb[k]=sb;if((k&8191)===0)await yieldUI()}
+  const idx=[];for(let k=0;k<F;k++)if(ea[k]>1e-9)idx.push(k);
+  idx.sort((x,y)=>ea[x]-ea[y]);
+  const take=idx.slice(0,Math.max(20,Math.floor(idx.length*.2)));
+  let so=0,sc=0;for(const k of take){so+=ea[k];sc+=eb[k]}
+  return Math.max(0,Math.min(60,10*Math.log10(so/(sc+1e-12))));
 }
 function confetti(){
   if(RM)return;
@@ -23,19 +38,31 @@ function confetti(){
 }
 // gelombang dekoratif di halaman awal: kiri berisik, kanan bersih
 (function hero(){
-  const c=$('wave');if(!c||RM)return;const x=c.getContext('2d');let t=0;
-  function size(){const d=devicePixelRatio||1;c.width=c.clientWidth*d;c.height=110*d;x.setTransform(d,0,0,d,0,0)}
+  const c=$('wave');if(!c||RM)return;const x=c.getContext('2d');let t=0,W=0;const H=120,mid=H/2;
+  function size(){const d=devicePixelRatio||1;W=c.clientWidth;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)}
   size();addEventListener('resize',size);
-  (function draw(){
-    if(B.classList.contains('has-file')){requestAnimationFrame(draw);return}
-    const W=c.clientWidth,H=110,m=H/2;x.clearRect(0,0,W,H);
-    const g=x.createLinearGradient(0,0,W,0);g.addColorStop(0,'rgba(140,140,140,.55)');g.addColorStop(.5,'#f59f00');g.addColorStop(1,'#d9480f');
-    x.strokeStyle=g;x.lineWidth=3;x.lineJoin='round';x.beginPath();
+  const dots=Array.from({length:46},()=>({x:Math.random(),y:Math.random(),s:Math.random()*1.6+.4,v:Math.random()*.25+.05}));
+  function layer(off,amp,al,lw,sp){
+    const g=x.createLinearGradient(0,0,W,0);
+    g.addColorStop(0,'rgba(150,150,150,'+al*.55+')');g.addColorStop(.45,'rgba(255,179,71,'+al+')');g.addColorStop(1,'rgba(255,90,31,'+al+')');
+    x.strokeStyle=g;x.lineWidth=lw;x.lineJoin='round';x.beginPath();
     for(let i=0;i<=W;i+=3){
-      const k=i/W,clean=Math.min(1,Math.max(0,(k-.25)/.4)),noise=(Math.sin(i*.9+t*9)+Math.sin(i*2.3-t*7)*.6+Math.sin(i*5.1+t*13)*.4)*(1-clean);
-      const y=m+Math.sin(i*.035+t*2)*26*(.35+.65*clean)+noise*17;i?x.lineTo(i,y):x.moveTo(i,y);
+      const k=i/W,cl=Math.min(1,Math.max(0,(k-.22)/.42));
+      const nz=(Math.sin(i*.9+t*9+off)+Math.sin(i*2.3-t*7)*.6+Math.sin(i*5.1+t*13)*.4)*(1-cl);
+      const y=mid+Math.sin(i*.034+t*sp+off)*amp*(.3+.7*cl)+nz*amp*.62;
+      i?x.lineTo(i,y):x.moveTo(i,y);
     }
-    x.stroke();t+=.016;requestAnimationFrame(draw);
+    x.stroke();
+  }
+  (function draw(){
+    if(!B.classList.contains('has-file')){
+      x.clearRect(0,0,W,H);
+      for(const d of dots){const px=((d.x+t*d.v)%1)*W*.5;x.fillStyle='rgba(170,170,170,'+(.5*(1-px/(W*.5)))+')';x.fillRect(px,d.y*H,d.s,d.s)}
+      layer(1.7,16,.3,2,1.4);layer(.9,22,.5,2.2,1.7);
+      x.shadowColor='rgba(255,122,61,.6)';x.shadowBlur=10;layer(0,28,1,3,2);x.shadowBlur=0;
+      t+=.016;
+    }
+    requestAnimationFrame(draw);
   })();
 })();
 let lastFile=null,mkey='',stageName='',stageT=0,mono=null,etaBase=null,runningDn=false;
@@ -157,9 +184,11 @@ dz.addEventListener('click',()=>{keep.play().then(()=>{setTimeout(()=>{if(!busy)
 ['dragover','dragenter'].forEach(e=>dz.addEventListener(e,ev=>{ev.preventDefault();dz.classList.add('on')}));
 ['dragleave','drop'].forEach(e=>dz.addEventListener(e,()=>dz.classList.remove('on')));
 dz.addEventListener('drop',ev=>{ev.preventDefault();if(ev.dataTransfer.files[0])load(ev.dataTransfer.files[0])});
+dz.addEventListener('pointermove',e=>{if(e.pointerType==='touch')return;const r=dz.getBoundingClientRect();dz.style.setProperty('--ry',((e.clientX-r.left)/r.width-.5)*6+'deg');dz.style.setProperty('--rx',-((e.clientY-r.top)/r.height-.5)*6+'deg')});
+dz.addEventListener('pointerleave',()=>{dz.style.setProperty('--rx','0deg');dz.style.setProperty('--ry','0deg')});
 $('f').onchange=e=>{if(e.target.files[0])load(e.target.files[0])};
 document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
-  level=b.dataset.p;
+  level=b.dataset.p;$('seg').style.setProperty('--i',['ringan','kuat','maksimal'].indexOf(level));
   document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',x===b));
   syncNt();
   run();
@@ -217,7 +246,7 @@ async function run(first){
   if(!ready)return;
   const id=++job,L=LV[level];
   if(runningDn)newPool();
-  bgOn();etaBase=null;T.r0=Date.now();
+  bgOn();etaBase=null;T.r0=Date.now();T.db=null;
   $('dl').classList.add('off');$('rp').classList.remove('ready');$('rp').querySelector('span').textContent='Hasil (memproses…)';
   let phase='membersihkan audio';
   try{
@@ -227,6 +256,7 @@ async function run(first){
     T.dn=Date.now();
     phase='menggabung audio';
     let y=await Core.finalize(mono,r.clean,r.vad,sr,L.w,L.atten,r.clean,yieldUI);
+    T.db=await noiseDb(mono,y).catch(()=>null);
     let blob,name;
     if(demuxed){
       phase='meng-encode audio';report(.9,'Menyusun MP4');
@@ -246,7 +276,7 @@ async function run(first){
     (isV?$('vr'):$('ar')).src=outUrl;
     $('dl').href=outUrl;$('dl').download=name;$('dl').textContent=isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
-    prog(0);setRing(1);setStep(4);B.classList.add('is-done');setChips(lastFile&&lastFile.size,blob.size);confetti();
+    prog(0);setRing(1);setStep(4);B.classList.add('is-done');setChips(lastFile&&lastFile.size,blob.size);confetti();if(navigator.vibrate)navigator.vibrate([60,40,60]);
     const pt=[];if(first)pt.push('baca '+fmtS(T.prep-T.t0));pt.push('bersihkan '+fmtS(T.dn-T.r0),'encode '+fmtS(T.enc-T.dn),'susun '+fmtS(T.mux-T.enc));
     const rincian=isV?' ('+pt.join(' · ')+')':'';
     st(isV?'Selesai dalam '+fmtS(Date.now()-(first?T.t0:T.r0))+rincian+'. Video dan FPS sama persis dengan aslinya.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
