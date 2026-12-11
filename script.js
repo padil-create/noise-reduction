@@ -13,6 +13,7 @@ const fmtB=n=>n>=1e6?(n/1e6).toFixed(1)+' MB':Math.round(n/1e3)+' KB';
 function setChips(inB,outB){
   const d=$('v').duration,t=[];
   if(T.db!=null)t.push(['Noise di jeda bicara','−'+Math.round(T.db)+' dB',1]);
+  if(T.total)t.push(['Waktu proses',fmtS(T.total)]);
   if(d)t.push(['Durasi',fmtT(d)]);
   if(inB&&outB)t.push(['Ukuran',fmtB(inB)+' → '+fmtB(outB)]);
   t.push(['Mode',level[0].toUpperCase()+level.slice(1)]);
@@ -69,7 +70,7 @@ let lastFile=null,mkey='',stageName='',stageT=0,mono=null,etaBase=null,runningDn
 try{indexedDB.deleteDatabase('bersihin')}catch(e){}
 // pemberi jeda ke UI tanpa terkena pelambatan timer di tab latar belakang
 const yieldUI=(()=>{const c=new MessageChannel();let q=[];c.port1.onmessage=()=>{const f=q;q=[];f.forEach(x=>x())};return()=>new Promise(r=>{q.push(r);c.port2.postMessage(0)})})();
-const T={};const fmtS=ms=>{const s=Math.round(ms/1000);return s>=60?Math.floor(s/60)+' mnt '+(s%60)+' dtk':s+' dtk'};
+const T={};const fmtS=ms=>{const s=Math.max(1,Math.round(ms/1000));return s>=60?Math.floor(s/60)+' mnt '+(s%60)+' dtk':s+' dtk'};
 const st=t=>{$('st').textContent=t},prog=p=>{$('bar').style.width=Math.min(100,p*100)+'%'};
 // tahap yang sedang jalan + hitungan detik, supaya kelihatan masih bekerja atau macet
 const stage=n=>{stageName=n;stageT=Date.now();st(n+'…');$('stg').textContent=n;$('eta').textContent='';B.classList.add('ind');setStep(0)};
@@ -281,7 +282,9 @@ async function run(first){
     (isV?$('vr'):$('ar')).src=outUrl;
     $('dl').href=outUrl;$('dl').download=name;$('dl').textContent=isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
-    prog(0);setRing(1);setStep(4);B.classList.add('is-done');setChips(lastFile&&lastFile.size,blob.size);confetti();if(navigator.vibrate)navigator.vibrate([60,40,60]);
+    prog(0);setRing(1);setStep(4);B.classList.add('is-done');
+    T.total=Date.now()-(first?T.t0:T.r0);$('donesub').textContent='Selesai dalam '+fmtS(T.total)+'. Gambar dan FPS video tidak diubah.';
+    setChips(lastFile&&lastFile.size,blob.size);confetti();if(navigator.vibrate)navigator.vibrate([60,40,60]);
     const pt=[];if(first)pt.push('baca '+fmtS(T.prep-T.t0));pt.push('bersihkan '+fmtS(T.dn-T.r0),'encode '+fmtS(T.enc-T.dn),'susun '+fmtS(T.mux-T.enc));
     const rincian=isV?' ('+pt.join(' · ')+')':'';
     st(isV?'Selesai dalam '+fmtS(Date.now()-(first?T.t0:T.r0))+rincian+'. Video dan FPS sama persis dengan aslinya.':'Video tidak bisa disusun ulang jadi MP4 (alasan: '+(demuxErr||'tidak diketahui')+'), jadi hasilnya audio WAV saja.');
