@@ -7,7 +7,7 @@
 <meta name="description" content="Hapus suara angin, motor, dan keramaian dari video. Diproses 100% di perangkat, kualitas gambar dan FPS tidak berubah.">
 <link rel="preload" href="sora.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1211a">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#09090b">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -72,6 +72,7 @@
       <video id="vr" playsinline controls></video>
       <audio id="ar" controls style="display:none;width:100%"></audio>
       <div class="ph"><div class="sk"></div><small>Menunggu hasil…</small></div>
+      <div id="took" class="took"></div>
     </div>
   </div>
 
@@ -92,15 +93,15 @@
   <p id="st" class="status"></p>
   <p class="note">Suara dibersihkan dengan model AI peredam noise (RNNoise), lalu bagian di sela bicara diredam halus. Hasilnya MP4 dengan suara mono. Kalau masih ada suara sekitar, pilih Maksimal. Kalau ada kata yang ikut hilang, pilih Ringan.</p>
 </section>
-<footer class="foot">Bersihin · RNNoise, MP4Box, mp4-muxer · Semua diproses di perangkat kamu</footer>
+<footer class="foot">Bersihin · RNNoise, MP4Box, mp4-muxer · Semua diproses di perangkat kamu · Versi 1211a</footer>
 </main>
 
 <div id="modal" class="modal"><div class="mbox gb"><div class="mic"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg></div><h3>Jangan keluar dari website ini</h3><p>Biarkan halaman ini tetap terbuka sampai prosesnya selesai. Kalau kamu keluar atau menutup tab, proses bisa mengulang dari awal.</p><button id="ok" class="btn p">Mengerti, saya tunggu</button></div></div>
 <div id="toast" class="toast"></div>
 
-<script src="mp4box.all.min.js"></script>
-<script src="mp4-muxer.js"></script>
-<script src="core.js"></script>
-<script src="script.js"></script>
+<script src="mp4box.all.min.js?v=1211a"></script>
+<script src="mp4-muxer.js?v=1211a"></script>
+<script src="core.js?v=1211a"></script>
+<script src="script.js?v=1211a"></script>
 </body>
 </html>

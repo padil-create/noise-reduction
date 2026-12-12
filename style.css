@@ -153,3 +153,7 @@ body.is-done:not(.is-busy) .btns{position:sticky;bottom:calc(12px + env(safe-are
 .toast{position:fixed;left:14px;right:14px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:70;max-width:520px;margin:0 auto;padding:14px 16px;border-radius:18px;background:var(--fg);color:var(--bg);font-size:14px;box-shadow:0 14px 40px rgba(0,0,0,.4);transform:translateY(160%);transition:transform .45s cubic-bezier(.2,1,.3,1)}
 .toast.show{transform:none}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+.took{display:none;align-items:center;gap:8px;margin:10px 4px 4px;padding:10px 14px;border-radius:14px;background:color-mix(in srgb,var(--ac) 10%,var(--glass2));border:1px solid color-mix(in srgb,var(--ac) 30%,transparent);font-size:14px}
+.took .i{color:var(--ac2)}.took b{font-family:var(--fd);color:var(--ac2);font-size:15px;font-variant-numeric:tabular-nums}
+#rp.ready .took{display:flex}

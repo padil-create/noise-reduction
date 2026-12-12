@@ -154,7 +154,7 @@ function killPool(){pool.forEach(w=>w.terminate());pool=[];for(const k in waits)
 function newPool(){
   killPool();
   for(let i=0;i<NW;i++){
-    const w=new Worker('worker.js');
+    const w=new Worker('worker.js?v=1211a');
     w.onmessage=e=>{const d=e.data,q=waits[d.id];if(!q)return;if(d.t==='p')q.onp&&q.onp(d.p);else{delete waits[d.id];d.t==='err'?q.rej(new Error(d.m)):q.res(d)}};
     w.onerror=e=>{for(const k in waits){waits[k].rej(new Error('Worker gagal: '+(e.message||'tidak diketahui')));delete waits[k]}};
     w.postMessage({cmd:'warm'});
@@ -283,7 +283,9 @@ async function run(first){
     $('dl').href=outUrl;$('dl').download=name;$('dl').textContent=isV?'Unduh MP4':'Unduh audio WAV';$('dl').classList.remove('off');
     $('rp').querySelector('span').textContent='Hasil';$('rp').classList.add('ready');
     prog(0);setRing(1);setStep(4);B.classList.add('is-done');
-    T.total=Date.now()-(first?T.t0:T.r0);$('donesub').textContent='Selesai dalam '+fmtS(T.total)+'. Gambar dan FPS video tidak diubah.';
+    T.total=Date.now()-(first?T.t0:T.r0);
+    $('rp').querySelector('span').textContent='Hasil · '+fmtS(T.total);
+    $('took').innerHTML='<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Diproses dalam <b>'+fmtS(T.total)+'</b></span>';$('donesub').textContent='Selesai dalam '+fmtS(T.total)+'. Gambar dan FPS video tidak diubah.';
     setChips(lastFile&&lastFile.size,blob.size);confetti();if(navigator.vibrate)navigator.vibrate([60,40,60]);
     const pt=[];if(first)pt.push('baca '+fmtS(T.prep-T.t0));pt.push('bersihkan '+fmtS(T.dn-T.r0),'encode '+fmtS(T.enc-T.dn),'susun '+fmtS(T.mux-T.enc));
     const rincian=isV?' ('+pt.join(' · ')+')':'';

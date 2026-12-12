@@ -1,6 +1,6 @@
 /* Memproses satu potongan audio (sekitar 60 detik). Beberapa worker jalan paralel. */
 self.window=self;self.NOYIELD=true;
-importScripts('rnnoise-bundle.js','core.js');
+importScripts('rnnoise-bundle.js?v=1211a','core.js?v=1211a');
 const FS=480;
 self.onmessage=async e=>{
   const d=e.data;
